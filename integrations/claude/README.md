@@ -1,0 +1,3 @@
+# Claude Chat
+
+Append the [shared block](../CHAT.md) in [profile or project instructions](https://support.claude.com/en/articles/10185728-use-claude-s-personalization-features). For a public repository enable [web search and direct URL fetch](https://support.claude.com/en/articles/10684626-enable-and-use-web-search). For private access authorize only cde in the [GitHub integration](https://support.claude.com/en/articles/10167454-use-the-github-integration). Project sync can require **Sync now**. Treat a project snapshot alone as freshness unknown. Prefer live retrieval and run the account acceptance check.

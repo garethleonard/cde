@@ -138,3 +138,58 @@ class Distribution(unittest.TestCase):
         self.assertEqual(path.read_bytes(), b"existing")
         for name in ("AGENTS.md", "CLAUDE.md"):
             self.assertEqual((self.project / name).read_bytes(), b"original")
+
+    def test_real_release_and_routes(self):
+        root = SCRIPT.parents[1]
+        data = (root / "releases/1.4.0/CDE.md").read_bytes()
+        self.assertEqual(hashlib.sha256(data).hexdigest(),
+                         "8fca1b857aa0fd348460034d6db5649fe473a835eeefc103824a18a6398d38a2")
+        counts = dict(AGT=7, ARCH=7, CAP=3, CTR=10, CTX=11, EVAL=6, EXE=5,
+                      GOV=9, IMP=4, OBS=3, SKL=7, TOOL=6, VER=11, WFL=9)
+        expected = [f"{prefix}-{n:02}" for prefix, count in counts.items()
+                    for n in range(1, count + 1)]
+        archive = json.loads((root / "releases/1.4.0/manifest.json").read_bytes())
+        self.assertEqual(archive["requirement_ids"], expected)
+        import re
+        for route in ["AGENTS.md", "CONTEXT.md", "README.md", "REVIEW.md",
+                      *root.glob("integrations/*/README.md")]:
+            path = root / route
+            for target in re.findall(r"\]\(([^)#]+)", path.read_text()):
+                if not target.startswith("https://"):
+                    self.assertTrue((path.parent / target).exists(), target)
+
+    def test_proposal_and_tampered_manifest(self):
+        self.install()
+        candidate = self.file.read_text().replace("Approved", "Proposed standard").replace("1.0.0", "1.1.0")
+        self.file.write_text(candidate)
+        self.cli("release", self.file, "1.1.0", "--approver", "Fixture",
+                 "--approve-sha256", hashlib.sha256(self.file.read_bytes()).hexdigest(), fail=True)
+        for path in [self.repo / "manifest.json", self.repo / "releases/1.0.0/manifest.json"]:
+            path.write_text(path.read_text().replace("ZZ-01", "ZZ-09"))
+        self.commit()
+        self.cli("validate", fail=True)
+        self.cli("sync", fail=True)
+        self.cli("verify")
+
+    def test_source_change_and_conflicts(self):
+        self.install()
+        other = self.root / "other"
+        shutil.copytree(self.repo, other)
+        self.cli("install", "--source", other, fail=True)
+        self.cli("install", "--source", other, "--replace-source")
+        self.assertEqual((self.cache / "source").read_text(), str(other.resolve()))
+        (self.cache / ".sync-lock").mkdir()
+        self.cli("sync", fail=True)
+        self.cli("verify")
+        (self.project / ".agents").symlink_to(self.repo)
+        self.cli("configure", "codex", "--project", self.project, fail=True)
+        self.assertFalse((self.repo / "skills").exists())
+
+    def test_same_version_rewrite(self):
+        self.install()
+        for path in [self.repo / "manifest.json", self.repo / "releases/1.0.0/manifest.json"]:
+            path.write_text(path.read_text().replace("Fixture", "Modified"))
+        self.cli("validate", "--base", "HEAD", fail=True)
+        self.commit()
+        self.cli("sync", fail=True)
+        self.cli("verify")

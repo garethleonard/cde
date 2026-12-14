@@ -1,0 +1,52 @@
+name: Publish approved archive
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Approved version on main without v
+        required: true
+        type: string
+      sha256:
+        description: Independently reviewed SHA-256 of CDE.md
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 scripts/cde.py validate
+      - run: python3 -m unittest discover -s tests -v
+      - name: Bind dispatch to reviewed bytes
+        env:
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ inputs.sha256 }}
+        run: |
+          test "$(jq -r .version manifest.json)" = "$VERSION"
+          test "$(sha256sum CDE.md | cut -d' ' -f1)" = "$SHA"
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: cde-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Tag exactly the verified main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/tags" --jq ".[].name" > "$RUNNER_TEMP/tags"
+          if grep -Fxq "v$VERSION" "$RUNNER_TEMP/tags"; then exit 1; fi
+          gh release create "v$VERSION" CDE.md manifest.json --target "$GITHUB_SHA" --title "CDE $VERSION" --notes-file CHANGELOG.md

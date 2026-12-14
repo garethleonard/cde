@@ -50,6 +50,8 @@ def requirements(data, version):
     require(len(status) == 1 and status[0] in {
         "**Status:** Approved", "**Status:** Approved standard", "**Status:** Proposed standard"
     }, "unrecognized or draft status")
+    if version == "1.4.0":
+        require(digest(data) == FOUNDING_SHA, "founding release changed")
     if status[0].endswith("Proposed standard"):
         require(digest(data) == FOUNDING_SHA, "unapproved proposed standard")
     require(not re.search(r"\b(draft|preview|unreleased|rc[0-9]*)\b",
@@ -186,21 +188,22 @@ def cached(home):
     return check_pair(raw, read(folder / "CDE.md"))
 
 
-def sync(home, source=None):
+def sync(home, source=None, replace=False):
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     config = home / "source"
-    if source:
-        if not re.fullmatch(r"(https://github\.com/|git@github\.com:)[\w.-]+/[\w.-]+", source):
-            path = Path(source).resolve()
-            require(path.is_dir(), "use a local Git directory or GitHub URL")
-            source = str(path)
-        require(not config.exists() or read(config).decode() == source, "different source configured")
-    else:
+    installing = source is not None
+    if not installing:
         source = read(config).decode()
+    require(source, "empty source")
+    if not re.fullmatch(r"(https://github\.com/|git@github\.com:)[\w.-]+/[\w.-]+", source):
+        require(installing or Path(source).is_absolute(), "unsafe cached source")
+        path = Path(source).resolve()
+        require(path.is_dir(), "use a local Git directory or GitHub URL")
+        source = str(path)
     lock = home / ".sync-lock"
     lock.mkdir()
     try:
-        require(not config.exists() or read(config).decode() == source, "source changed")
+        require(replace or not config.exists() or read(config).decode() == source, "different source configured")
         old = cached(home) if (home / "manifest.json").exists() else None
         m, data, commit = latest(source)
         if old and old["version"] == m["version"]:
@@ -220,7 +223,7 @@ def sync(home, source=None):
                 atomic(stage / "CDE.md", data)
                 atomic(stage / "manifest.json", encode(m))
                 stage.rename(folder)
-        if not config.exists():
+        if replace or not config.exists():
             atomic(config, source.encode())
         if old != m:
             atomic(home / "manifest.json", encode(m))
@@ -258,7 +261,9 @@ def main():
     release.add_argument("version")
     release.add_argument("--approver", required=True)
     release.add_argument("--approve-sha256", required=True)
-    commands.add_parser("install").add_argument("--source", required=True)
+    install = commands.add_parser("install")
+    install.add_argument("--source", required=True)
+    install.add_argument("--replace-source", action="store_true")
     commands.add_parser("sync")
     commands.add_parser("verify")
     commands.add_parser("version")
@@ -272,18 +277,24 @@ def main():
     cmd = args.command
     freshness = "cached, freshness unknown"
     if cmd == "validate":
-        m = validate(ROOT, args.base)
+        m = validate(ROOT, args.base or "HEAD")
         require(not set(git(ROOT, "ls-files", "drafts").splitlines()) - {b"drafts/README.md"},
                 "tracked draft")
         print("valid", m["version"] if m else "UNRELEASED")
         return
     if cmd == "release":
-        validate(ROOT, "HEAD")
-        print(encode(promote(ROOT, args.candidate, args.version,
-                             args.approver, args.approve_sha256)).decode())
+        lock = ROOT / "drafts/.release-lock"
+        lock.mkdir()
+        try:
+            validate(ROOT, "HEAD")
+            print(encode(promote(ROOT, args.candidate, args.version,
+                                 args.approver, args.approve_sha256)).decode())
+        finally:
+            lock.rmdir()
         return
     if cmd in ("install", "sync", "health") or (cmd == "pin" and not args.offline):
-        m, commit = sync(home, getattr(args, "source", None))
+        m, commit = sync(home, getattr(args, "source", None),
+                          getattr(args, "replace_source", False))
         freshness = "fetched main@" + commit
     else:
         m = cached(home)
