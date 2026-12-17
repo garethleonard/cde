@@ -1,8 +1,8 @@
 {
   "approved_by": "Gareth",
   "canonical_path": "CDE.md",
-  "release_date": "2026-12-14",
-  "release_path": "releases/1.4.0/CDE.md",
+  "release_date": "2026-12-17",
+  "release_path": "releases/1.5.0/CDE.md",
   "requirement_ids": [
     "AGT-01",
     "AGT-02",
@@ -103,7 +103,7 @@
     "WFL-08",
     "WFL-09"
   ],
-  "sha256": "8fca1b857aa0fd348460034d6db5649fe473a835eeefc103824a18a6398d38a2",
+  "sha256": "04543bd6345d6e9c293815c58b56c437467521536a307e52531d58750d6e96a0",
   "status": "approved",
-  "version": "1.4.0"
+  "version": "1.5.0"
 }
